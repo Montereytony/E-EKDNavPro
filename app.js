@@ -2322,14 +2322,13 @@ function mountTrailAndSatelliteControls() {
   group.style.display = "flex";
   group.style.flexDirection = "column";
   group.innerHTML = `
-    <button id="btnToggleMtbTrails" type="button" title="Highlight Trails in Glow Yellow" style="width:auto;padding:6px 8px;font-size:16px;font-weight:700;white-space:nowrap;">🌲</button>
+    <button id="btnToggleMtbTrails" type="button" title="Show MTB Singletrack & Fire Roads in Glow Yellow" style="width:auto;padding:6px 8px;font-size:16px;font-weight:700;white-space:nowrap;">🌲</button>
     <button id="btnToggleSatellite" type="button" title="Satellite View" style="width:auto;padding:6px 8px;font-size:16px;font-weight:700;white-space:nowrap;">🛰</button>
     <button id="btnCenterMyLocation" type="button" title="Center on My Location" style="width:auto;padding:6px 8px;font-size:16px;font-weight:700;white-space:nowrap;">🎯</button>
   `;
   ctrlWrap.appendChild(group);
 
-  let trailsOn = false, satOn = false;
-  const savedTrailStyles = new Map();
+  let trailsOn = false, satOn = false, lastTrailFetchKey = "";
 
   const ensureSatLayer = () => {
     const satUrl = "https://server." + "arcgisonline.com" + "/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
@@ -2342,8 +2341,91 @@ function mountTrailAndSatelliteControls() {
     }
   };
 
-  if (map.isStyleLoaded()) ensureSatLayer();
-  else map.once("load", ensureSatLayer);
+  const ensureOsmTrailsLayer = () => {
+    if (!map.getSource("osm-mtb-trails-src")) {
+      map.addSource("osm-mtb-trails-src", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    }
+    if (!map.getLayer("osm-mtb-trails-glow")) {
+      map.addLayer({
+        id: "osm-mtb-trails-glow",
+        type: "line",
+        source: "osm-mtb-trails-src",
+        layout: { "line-join": "round", "line-cap": "round", visibility: "none" },
+        paint: { "line-color": "#ffea00", "line-width": 7, "line-opacity": 0.35 }
+      });
+    }
+    if (!map.getLayer("osm-mtb-trails-line")) {
+      map.addLayer({
+        id: "osm-mtb-trails-line",
+        type: "line",
+        source: "osm-mtb-trails-src",
+        layout: { "line-join": "round", "line-cap": "round", visibility: "none" },
+        paint: { "line-color": "#ffee00", "line-width": 3, "line-opacity": 0.98 }
+      });
+    }
+    if (!map.getLayer("osm-mtb-trails-label")) {
+      map.addLayer({
+        id: "osm-mtb-trails-label",
+        type: "symbol",
+        source: "osm-mtb-trails-src",
+        layout: {
+          "symbol-placement": "line",
+          "text-field": ["get", "name"],
+          "text-size": 11,
+          "text-max-angle": 30,
+          visibility: "none"
+        },
+        paint: { "text-color": "#ffee00", "text-halo-color": "#000000", "text-halo-width": 1.5 }
+      });
+    }
+  };
+
+  const loadOsmTrailsForView = async (force = false) => {
+    if (!trailsOn) return;
+    ensureOsmTrailsLayer();
+    const b = map.getBounds();
+    const padLat = Math.max(0.03, (b.getNorth() - b.getSouth()) * 0.6);
+    const padLon = Math.max(0.04, (b.getEast() - b.getWest()) * 0.6);
+    const sLat = (b.getSouth() - padLat).toFixed(3);
+    const wLon = (b.getWest() - padLon).toFixed(3);
+    const nLat = (b.getNorth() + padLat).toFixed(3);
+    const eLon = (b.getEast() + padLon).toFixed(3);
+    const key = `${sLat},${wLon},${nLat},${eLon}`;
+    if (!force && key === lastTrailFetchKey) return;
+    lastTrailFetchKey = key;
+
+    const btnTrails = document.getElementById("btnToggleMtbTrails");
+    if (btnTrails) btnTrails.textContent = "⏳";
+
+    const query = `[out:json][timeout:20];(way["highway"~"^(path|track|cycleway|bridleway|footway)$"](${sLat},${wLon},${nLat},${eLon}););out body geom;`;
+    try {
+      const res = await fetch("https://overpass-api." + "de/api/interpreter", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: "data=" + encodeURIComponent(query)
+      });
+      const data = await res.json();
+      const features = (data.elements || [])
+        .filter(el => el.type === "way" && Array.isArray(el.geometry) && el.geometry.length >= 2)
+        .map(el => ({
+          type: "Feature",
+          properties: { name: el.tags?.name || el.tags?.ref || "" },
+          geometry: { type: "LineString", coordinates: el.geometry.map(g => [g.lon, g.lat]) }
+        }));
+      const src = map.getSource("osm-mtb-trails-src");
+      if (src) src.setData({ type: "FeatureCollection", features });
+    } catch (err) {
+      console.error("Overpass trail fetch failed:", err);
+      lastTrailFetchKey = "";
+    } finally {
+      if (btnTrails) btnTrails.textContent = "🌲";
+    }
+  };
+
+  if (map.isStyleLoaded()) { ensureSatLayer(); ensureOsmTrailsLayer(); }
+  else map.once("load", () => { ensureSatLayer(); ensureOsmTrailsLayer(); });
+
+  map.on("moveend", () => { if (trailsOn) loadOsmTrailsForView(false); });
 
   document.getElementById("btnCenterMyLocation")?.addEventListener("click", e => {
     e.preventDefault(); e.stopPropagation();
@@ -2371,37 +2453,14 @@ function mountTrailAndSatelliteControls() {
 
   btnTrails?.addEventListener("click", e => {
     e.preventDefault(); e.stopPropagation();
+    ensureOsmTrailsLayer();
     trailsOn = !trailsOn;
-    (map.getStyle()?.layers || []).forEach(l => {
-      if (l.type !== "line") return;
-      const srcLayer = l["source-layer"] || "";
-      const isTrailLayer = /path|track|trail|footway|cycleway|bridleway|pedestrian|steps/i.test(l.id) ||
-                           /path|track|trail|footway|cycleway|bridleway/i.test(JSON.stringify(l.filter || ""));
-      if (!isTrailLayer) return;
-      try {
-        if (trailsOn) {
-          if (!savedTrailStyles.has(l.id)) {
-            savedTrailStyles.set(l.id, {
-              color: map.getPaintProperty(l.id, "line-color"),
-              width: map.getPaintProperty(l.id, "line-width"),
-              opacity: map.getPaintProperty(l.id, "line-opacity")
-            });
-          }
-          map.setLayoutProperty(l.id, "visibility", "visible");
-          map.setPaintProperty(l.id, "line-color", "#ffee00");
-          map.setPaintProperty(l.id, "line-width", 3.5);
-          map.setPaintProperty(l.id, "line-opacity", 1);
-        } else {
-          const orig = savedTrailStyles.get(l.id);
-          if (orig) {
-            if (orig.color !== undefined) map.setPaintProperty(l.id, "line-color", orig.color);
-            if (orig.width !== undefined) map.setPaintProperty(l.id, "line-width", orig.width);
-            if (orig.opacity !== undefined) map.setPaintProperty(l.id, "line-opacity", orig.opacity);
-          }
-        }
-      } catch (_) {}
+    const vis = trailsOn ? "visible" : "none";
+    ["osm-mtb-trails-glow", "osm-mtb-trails-line", "osm-mtb-trails-label"].forEach(id => {
+      if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", vis);
     });
     btnTrails.style.background = trailsOn ? "#00c853" : "";
+    if (trailsOn) loadOsmTrailsForView(true);
   });
 
   btnSat?.addEventListener("click", e => {
