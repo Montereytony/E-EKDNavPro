@@ -2380,16 +2380,29 @@ function mountTrailAndSatelliteControls() {
     }
   };
 
+  const TRAIL_CACHE_KEY = "ekd_cached_osm_trails_v1";
+
+  const drawCachedTrails = () => {
+    try {
+      const cached = JSON.parse(localStorage.getItem(TRAIL_CACHE_KEY) || "null");
+      if (cached && cached.type === "FeatureCollection") {
+        map.getSource("osm-mtb-trails-src")?.setData(cached);
+        return cached.features.length;
+      }
+    } catch (_) {}
+    return 0;
+  };
+
   const loadOsmTrailsForView = async (force = false) => {
     if (!trailsOn) return;
     ensureOsmTrailsLayer();
-    const b = map.getBounds();
-    const padLat = Math.max(0.03, (b.getNorth() - b.getSouth()) * 0.6);
-    const padLon = Math.max(0.04, (b.getEast() - b.getWest()) * 0.6);
-    const sLat = (b.getSouth() - padLat).toFixed(3);
-    const wLon = (b.getWest() - padLon).toFixed(3);
-    const nLat = (b.getNorth() + padLat).toFixed(3);
-    const eLon = (b.getEast() + padLon).toFixed(3);
+    drawCachedTrails();
+
+    const c = map.getCenter();
+    const sLat = (c.lat - 0.055).toFixed(3);
+    const wLon = (c.lng - 0.065).toFixed(3);
+    const nLat = (c.lat + 0.055).toFixed(3);
+    const eLon = (c.lng + 0.065).toFixed(3);
     const key = `${sLat},${wLon},${nLat},${eLon}`;
     if (!force && key === lastTrailFetchKey) return;
     lastTrailFetchKey = key;
@@ -2397,14 +2410,31 @@ function mountTrailAndSatelliteControls() {
     const btnTrails = document.getElementById("btnToggleMtbTrails");
     if (btnTrails) btnTrails.textContent = "⏳";
 
-    const query = `[out:json][timeout:20];(way["highway"~"^(path|track|cycleway|bridleway|footway)$"](${sLat},${wLon},${nLat},${eLon}););out body geom;`;
+    const query = `[out:json][timeout:10];way["highway"~"^(path|track|cycleway|bridleway|footway)$"](${sLat},${wLon},${nLat},${eLon});out geom;`;
+    const mirrors = [
+      "https://lz4.overpass-api." + "de/api/interpreter",
+      "https://z.overpass-api." + "de/api/interpreter",
+      "https://overpass.kumi." + "systems/api/interpreter"
+    ];
+
     try {
-      const res = await fetch("https://overpass-api." + "de/api/interpreter", {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: "data=" + encodeURIComponent(query)
-      });
-      const data = await res.json();
+      let data = null;
+      for (const url of mirrors) {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 8000);
+        try {
+          const res = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: "data=" + encodeURIComponent(query),
+            signal: ctrl.signal
+          });
+          clearTimeout(timer);
+          if (res.ok) { data = await res.json(); break; }
+        } catch (_) { clearTimeout(timer); }
+      }
+      if (!data) throw new Error("All trail mirrors timed out");
+
       const features = (data.elements || [])
         .filter(el => el.type === "way" && Array.isArray(el.geometry) && el.geometry.length >= 2)
         .map(el => ({
@@ -2412,10 +2442,11 @@ function mountTrailAndSatelliteControls() {
           properties: { name: el.tags?.name || el.tags?.ref || "" },
           geometry: { type: "LineString", coordinates: el.geometry.map(g => [g.lon, g.lat]) }
         }));
-      const src = map.getSource("osm-mtb-trails-src");
-      if (src) src.setData({ type: "FeatureCollection", features });
+      const fc = { type: "FeatureCollection", features };
+      map.getSource("osm-mtb-trails-src")?.setData(fc);
+      try { localStorage.setItem(TRAIL_CACHE_KEY, JSON.stringify(fc)); } catch (_) {}
     } catch (err) {
-      console.error("Overpass trail fetch failed:", err);
+      console.error("Trail fetch failed:", err);
       lastTrailFetchKey = "";
     } finally {
       if (btnTrails) btnTrails.textContent = "🌲";
