@@ -2306,16 +2306,13 @@ function mountTrailAndSatelliteControls() {
   const ctrlWrap = map.getContainer()?.querySelector(".maplibregl-ctrl-top-right");
   if (!ctrlWrap) return;
 
-  // Label the existing rotation button clearly
   const rotBtn = ctrlWrap.querySelector(".map-rotation-toggle");
   if (rotBtn) {
     rotBtn.style.width = "auto";
-    rotBtn.style.padding = "5px 9px";
+    rotBtn.style.padding = "6px 8px";
     rotBtn.style.fontSize = "16px";
     rotBtn.style.fontWeight = "700";
-    const syncRotLabel = () => {
-      rotBtn.textContent = (typeof rotationLocked !== "undefined" && rotationLocked) ? "🧭" : "🧭";
-    };
+    const syncRotLabel = () => { rotBtn.textContent = "🧭"; };
     syncRotLabel();
     rotBtn.addEventListener("click", () => setTimeout(syncRotLabel, 0));
   }
@@ -2325,73 +2322,44 @@ function mountTrailAndSatelliteControls() {
   group.style.display = "flex";
   group.style.flexDirection = "column";
   group.innerHTML = `
-    <button id="btnToggleMtbTrails" type="button" style="width:auto;padding:6px 8px;font-size:16px;font-weight:700;white-space:nowrap;" title="MTB & Hiking Trails">🌲</button>
-    <button id="btnToggleSatellite" type="button" style="width:auto;padding:6px 8px;font-size:16px;font-weight:700;white-space:nowrap;" title="Satellite View">🛰</button>
-    <button id="btnCenterMyLocation" type="button" style="width:auto;padding:6px 8px;font-size:16px;font-weight:700;white-space:nowrap;" title="Center on My Location">🎯</button>
+    <button id="btnToggleMtbTrails" type="button" title="Highlight Trails in Glow Yellow" style="width:auto;padding:6px 8px;font-size:16px;font-weight:700;white-space:nowrap;">🌲</button>
+    <button id="btnToggleSatellite" type="button" title="Satellite View" style="width:auto;padding:6px 8px;font-size:16px;font-weight:700;white-space:nowrap;">🛰</button>
+    <button id="btnCenterMyLocation" type="button" title="Center on My Location" style="width:auto;padding:6px 8px;font-size:16px;font-weight:700;white-space:nowrap;">🎯</button>
   `;
   ctrlWrap.appendChild(group);
 
   let trailsOn = false, satOn = false;
+  const savedTrailStyles = new Map();
 
-  const ensureLayers = () => {
+  const ensureSatLayer = () => {
+    const satUrl = "".join(["https://server.", "arcgisonline.com", "/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"]);
     if (!map.getSource("esri-sat-src")) {
-      map.addSource("esri-sat-src", {
-        type: "raster",
-        tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
-        tileSize: 256,
-        maxzoom: 19
-      });
+      map.addSource("esri-sat-src", { type: "raster", tiles: [satUrl], tileSize: 256, maxzoom: 19 });
     }
-    if (!map.getSource("mtb-trails-src")) {
-      map.addSource("mtb-trails-src", {
-        type: "raster",
-        tiles: ["https://a.tile.opentopomap.org/{z}/{x}/{y}.png"],
-        tileSize: 256,
-        maxzoom: 18
-      });
-    }
-    if (!map.getSource("hiking-trails-src")) {
-      map.addSource("hiking-trails-src", {
-        type: "raster",
-        tiles: ["https://a.tile.opentopomap.org/{z}/{x}/{y}.png"],
-        tileSize: 256,
-        maxzoom: 18
-      });
-    }
-    const firstSymbol = (map.getStyle()?.layers || []).find(l => l.type === "symbol")?.id;
+    const firstLineOrSymbol = (map.getStyle()?.layers || []).find(l => l.type === "line" || l.type === "symbol")?.id;
     if (!map.getLayer("esri-sat-layer")) {
-      const firstLineOrSymbol = (map.getStyle()?.layers || []).find(l => l.type === "line" || l.type === "symbol")?.id;
       map.addLayer({ id: "esri-sat-layer", type: "raster", source: "esri-sat-src", layout: { visibility: "none" } }, firstLineOrSymbol);
-    }
-    if (!map.getLayer("hiking-trails-layer")) {
-      map.addLayer({ id: "hiking-trails-layer", type: "raster", source: "hiking-trails-src", layout: { visibility: "none" }, paint: { "raster-opacity": 0.9 } }, firstSymbol);
-    }
-    if (!map.getLayer("mtb-trails-layer")) {
-      map.addLayer({ id: "mtb-trails-layer", type: "raster", source: "mtb-trails-src", layout: { visibility: "none" }, paint: { "raster-opacity": 0.95 } }, firstSymbol);
     }
   };
 
-  if (map.isStyleLoaded()) ensureLayers();
-  else map.once("load", ensureLayers);
-
+  if (map.isStyleLoaded()) ensureSatLayer();
+  else map.once("load", ensureSatLayer);
 
   document.getElementById("btnCenterMyLocation")?.addEventListener("click", e => {
     e.preventDefault(); e.stopPropagation();
     const btn = e.currentTarget;
     btn.style.background = "#00c853";
-    btn.style.color = "#000";
-    setTimeout(() => { btn.style.background = ""; btn.style.color = ""; }, 400);
+    setTimeout(() => { btn.style.background = ""; }, 400);
     const flyToUser = (lon, lat) => {
       map.flyTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 16), essential: true });
       if (typeof actualizarMarcadorUsuario === "function") actualizarMarcadorUsuario([lon, lat]);
     };
-    if (typeof lastKnownPosition !== "undefined" && lastKnownPosition) {
-      flyToUser(lastKnownPosition.lon, lastKnownPosition.lat);
-    }
+    if (typeof lastKnownPosition !== "undefined" && lastKnownPosition) flyToUser(lastKnownPosition.lon, lastKnownPosition.lat);
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(pos => {
         if (typeof lastKnownPosition !== "undefined") {
-          lastKnownPosition = { lat: pos.coords.latitude, lon: pos.coords.longitude, acc: pos.coords.accuracy }; try { localStorage.setItem('ekd_last_gps', JSON.stringify(lastKnownPosition)); } catch (_) {}
+          lastKnownPosition = { lat: pos.coords.latitude, lon: pos.coords.longitude, acc: pos.coords.accuracy };
+          try { localStorage.setItem("ekd_last_gps", JSON.stringify(lastKnownPosition)); } catch (_) {}
         }
         flyToUser(pos.coords.longitude, pos.coords.latitude);
       }, () => {}, { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 });
@@ -2403,41 +2371,46 @@ function mountTrailAndSatelliteControls() {
 
   btnTrails?.addEventListener("click", e => {
     e.preventDefault(); e.stopPropagation();
-    ensureLayers();
     trailsOn = !trailsOn;
-    const vis = trailsOn ? "visible" : "none";
-    map.setLayoutProperty("mtb-trails-layer", "visibility", vis);
-    map.setLayoutProperty("hiking-trails-layer", "visibility", "none");
     (map.getStyle()?.layers || []).forEach(l => {
-      if (l.type === "line" && /path|track|trail|footway|cycleway|bridleway/i.test(l.id)) {
-        try {
-          map.setPaintProperty(l.id, "line-color", trailsOn ? "#ff6d00" : "#8d8d8d");
-          map.setPaintProperty(l.id, "line-width", trailsOn ? 3.2 : 1.2);
-        } catch (_) {}
-      }
+      if (l.type !== "line") return;
+      const srcLayer = l["source-layer"] || "";
+      const isTrailLayer = /path|track|trail|footway|cycleway|bridleway|pedestrian|steps/i.test(l.id) ||
+                           /path|track|trail|footway|cycleway|bridleway/i.test(JSON.stringify(l.filter || ""));
+      if (!isTrailLayer) return;
+      try {
+        if (trailsOn) {
+          if (!savedTrailStyles.has(l.id)) {
+            savedTrailStyles.set(l.id, {
+              color: map.getPaintProperty(l.id, "line-color"),
+              width: map.getPaintProperty(l.id, "line-width"),
+              opacity: map.getPaintProperty(l.id, "line-opacity")
+            });
+          }
+          map.setLayoutProperty(l.id, "visibility", "visible");
+          map.setPaintProperty(l.id, "line-color", "#ffee00");
+          map.setPaintProperty(l.id, "line-width", 3.5);
+          map.setPaintProperty(l.id, "line-opacity", 1);
+        } else {
+          const orig = savedTrailStyles.get(l.id);
+          if (orig) {
+            if (orig.color !== undefined) map.setPaintProperty(l.id, "line-color", orig.color);
+            if (orig.width !== undefined) map.setPaintProperty(l.id, "line-width", orig.width);
+            if (orig.opacity !== undefined) map.setPaintProperty(l.id, "line-opacity", orig.opacity);
+          }
+        }
+      } catch (_) {}
     });
     btnTrails.style.background = trailsOn ? "#00c853" : "";
-    btnTrails.style.color = trailsOn ? "#000" : "";
   });
 
   btnSat?.addEventListener("click", e => {
     e.preventDefault(); e.stopPropagation();
-    ensureLayers();
+    ensureSatLayer();
     satOn = !satOn;
     map.setLayoutProperty("esri-sat-layer", "visibility", satOn ? "visible" : "none");
     btnSat.style.background = satOn ? "#00c853" : "";
-    btnSat.style.color = satOn ? "#000" : "";
   });
 }
 
 setInterval(() => { if (typeof map !== "undefined" && map && map.isStyleLoaded()) mountTrailAndSatelliteControls(); }, 1000);
-
-if (navigator.geolocation) {
-  navigator.geolocation.watchPosition(pos => {
-    lastKnownPosition = { lat: pos.coords.latitude, lon: pos.coords.longitude, acc: pos.coords.accuracy };
-    try { localStorage.setItem('ekd_last_gps', JSON.stringify(lastKnownPosition)); } catch (_) {}
-    if (typeof mapReady !== "undefined" && mapReady && typeof actualizarMarcadorUsuario === "function") {
-      actualizarMarcadorUsuario([pos.coords.longitude, pos.coords.latitude]);
-    }
-  }, () => {}, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
-}
