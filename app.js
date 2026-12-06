@@ -2386,7 +2386,7 @@ function mountTrailAndSatelliteControls() {
     if (!trailsOn) return;
     ensureOsmTrailsLayer();
     // Move trail layers to the very top of the map stack so Satellite or base layers never cover them
-    ["osm-mtb-trails-glow", "osm-mtb-trails-line", "osm-mtb-trails-label"].forEach(id => {
+    ["osm-mtb-trails-glow", "osm-mtb-trails-line", "osm-mtb-trails-label"].forEach(id => { try { map.setLayerZoomRange(id, 8, 24); } catch (_) {}
       if (map.getLayer(id)) map.moveLayer(id);
     });
     if (bundledFortOrdLoaded) return;
@@ -2438,11 +2438,28 @@ function mountTrailAndSatelliteControls() {
     ensureOsmTrailsLayer();
     trailsOn = !trailsOn;
     const vis = trailsOn ? "visible" : "none";
-    ["osm-mtb-trails-glow", "osm-mtb-trails-line", "osm-mtb-trails-label"].forEach(id => {
+    ["osm-mtb-trails-glow", "osm-mtb-trails-line", "osm-mtb-trails-label"].forEach(id => { try { map.setLayerZoomRange(id, 8, 24); } catch (_) {}
       if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", vis);
     });
     btnTrails.style.background = trailsOn ? "#00c853" : "";
     if (trailsOn) loadOsmTrailsForView(true);
+    (map.getStyle()?.layers || []).forEach(layer => {
+      const id = (layer.id || "").toLowerCase();
+      const src = (layer["source-layer"] || "").toLowerCase();
+      if (layer.type === "line" && (id.includes("path") || id.includes("trail") || id.includes("track") || src.includes("path") || src.includes("track"))) {
+        try {
+          if (trailsOn) {
+            map.setLayerZoomRange(layer.id, 8, 24);
+            map.setPaintProperty(layer.id, "line-color", "#ffee00");
+            map.setPaintProperty(layer.id, "line-opacity", 0.95);
+            map.setPaintProperty(layer.id, "line-width", ["interpolate", ["linear"], ["zoom"], 8, 2.4, 15, 4.0]);
+          } else {
+            map.setPaintProperty(layer.id, "line-color", "#ffffff");
+            map.setPaintProperty(layer.id, "line-opacity", 0.45);
+          }
+        } catch (_) {}
+      }
+    });
   });
 
   btnSat?.addEventListener("click", e => {
