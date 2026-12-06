@@ -2380,74 +2380,25 @@ function mountTrailAndSatelliteControls() {
     }
   };
 
-  const TRAIL_CACHE_KEY = "ekd_cached_osm_trails_v1";
+  let bundledFortOrdLoaded = false;
 
-  const drawCachedTrails = () => {
-    try {
-      const cached = JSON.parse(localStorage.getItem(TRAIL_CACHE_KEY) || "null");
-      if (cached && cached.type === "FeatureCollection") {
-        map.getSource("osm-mtb-trails-src")?.setData(cached);
-        return cached.features.length;
-      }
-    } catch (_) {}
-    return 0;
-  };
-
-  const loadOsmTrailsForView = async (force = false) => {
+  const loadOsmTrailsForView = async () => {
     if (!trailsOn) return;
     ensureOsmTrailsLayer();
-    drawCachedTrails();
-
-    const c = map.getCenter();
-    const sLat = (c.lat - 0.055).toFixed(3);
-    const wLon = (c.lng - 0.065).toFixed(3);
-    const nLat = (c.lat + 0.055).toFixed(3);
-    const eLon = (c.lng + 0.065).toFixed(3);
-    const key = `${sLat},${wLon},${nLat},${eLon}`;
-    if (!force && key === lastTrailFetchKey) return;
-    lastTrailFetchKey = key;
-
+    // Move trail layers to the very top of the map stack so Satellite or base layers never cover them
+    ["osm-mtb-trails-glow", "osm-mtb-trails-line", "osm-mtb-trails-label"].forEach(id => {
+      if (map.getLayer(id)) map.moveLayer(id);
+    });
+    if (bundledFortOrdLoaded) return;
     const btnTrails = document.getElementById("btnToggleMtbTrails");
     if (btnTrails) btnTrails.textContent = "⏳";
-
-    const query = `[out:json][timeout:10];way["highway"~"^(path|track|cycleway|bridleway|footway)$"](${sLat},${wLon},${nLat},${eLon});out geom;`;
-    const mirrors = [
-      "https://lz4.overpass-api." + "de/api/interpreter",
-      "https://z.overpass-api." + "de/api/interpreter",
-      "https://overpass.kumi." + "systems/api/interpreter"
-    ];
-
     try {
-      let data = null;
-      for (const url of mirrors) {
-        const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), 8000);
-        try {
-          const res = await fetch(url, {
-            method: "POST",
-            headers: { "Content-Type": "application/x-www-form-urlencoded" },
-            body: "data=" + encodeURIComponent(query),
-            signal: ctrl.signal
-          });
-          clearTimeout(timer);
-          if (res.ok) { data = await res.json(); break; }
-        } catch (_) { clearTimeout(timer); }
-      }
-      if (!data) throw new Error("All trail mirrors timed out");
-
-      const features = (data.elements || [])
-        .filter(el => el.type === "way" && Array.isArray(el.geometry) && el.geometry.length >= 2)
-        .map(el => ({
-          type: "Feature",
-          properties: { name: el.tags?.name || el.tags?.ref || "" },
-          geometry: { type: "LineString", coordinates: el.geometry.map(g => [g.lon, g.lat]) }
-        }));
-      const fc = { type: "FeatureCollection", features };
+      const res = await fetch("./fort-ord-trails.geojson");
+      const fc = await res.json();
       map.getSource("osm-mtb-trails-src")?.setData(fc);
-      try { localStorage.setItem(TRAIL_CACHE_KEY, JSON.stringify(fc)); } catch (_) {}
+      bundledFortOrdLoaded = true;
     } catch (err) {
-      console.error("Trail fetch failed:", err);
-      lastTrailFetchKey = "";
+      console.error("Failed loading bundled Fort Ord trails:", err);
     } finally {
       if (btnTrails) btnTrails.textContent = "🌲";
     }
