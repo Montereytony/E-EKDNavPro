@@ -514,7 +514,7 @@ async function initMap() {
     map = new maplibregl.Map({
       container: 'mapa',
       style,
-      center: [-121.8947, 36.6002],
+      center: (() => { try { const p = JSON.parse(localStorage.getItem('ekd_last_gps') || 'null'); return (p && p.lon && p.lat) ? [p.lon, p.lat] : [-121.8947, 36.6002]; } catch (_) { return [-121.8947, 36.6002]; } })(),
       zoom: 14,
       minZoom: 5,
       maxZoom: 20,
@@ -568,7 +568,7 @@ async function initMap() {
 
   if (navigator.geolocation) {
     navigator.geolocation.getCurrentPosition(pos => {
-      lastKnownPosition = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+      lastKnownPosition = { lat: pos.coords.latitude, lon: pos.coords.longitude, acc: pos.coords.accuracy }; try { localStorage.setItem('ekd_last_gps', JSON.stringify(lastKnownPosition)); } catch (_) {}
       if (mapReady) {
         map.flyTo({ center: [lastKnownPosition.lon, lastKnownPosition.lat], zoom: 15 });
         actualizarMarcadorUsuario([lastKnownPosition.lon, lastKnownPosition.lat]);
@@ -2391,10 +2391,10 @@ function mountTrailAndSatelliteControls() {
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(pos => {
         if (typeof lastKnownPosition !== "undefined") {
-          lastKnownPosition = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+          lastKnownPosition = { lat: pos.coords.latitude, lon: pos.coords.longitude, acc: pos.coords.accuracy }; try { localStorage.setItem('ekd_last_gps', JSON.stringify(lastKnownPosition)); } catch (_) {}
         }
         flyToUser(pos.coords.longitude, pos.coords.latitude);
-      }, () => {}, { enableHighAccuracy: true, timeout: 8000 });
+      }, () => {}, { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 });
     }
   });
 
@@ -2423,3 +2423,13 @@ function mountTrailAndSatelliteControls() {
 }
 
 setInterval(() => { if (typeof map !== "undefined" && map && map.isStyleLoaded()) mountTrailAndSatelliteControls(); }, 1000);
+
+if (navigator.geolocation) {
+  navigator.geolocation.watchPosition(pos => {
+    lastKnownPosition = { lat: pos.coords.latitude, lon: pos.coords.longitude, acc: pos.coords.accuracy };
+    try { localStorage.setItem('ekd_last_gps', JSON.stringify(lastKnownPosition)); } catch (_) {}
+    if (typeof mapReady !== "undefined" && mapReady && typeof actualizarMarcadorUsuario === "function") {
+      actualizarMarcadorUsuario([pos.coords.longitude, pos.coords.latitude]);
+    }
+  }, () => {}, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
+}
