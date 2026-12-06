@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>EKDNavPro</title>
+  <link rel="manifest" href="%BASE_URL%manifest.json">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/bidebizi-icon-192.png">
+  <meta name="theme-color" content="#121212">
+  
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl.css" crossorigin="" />
+  <script src="https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl.js" crossorigin=""></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" crossorigin="anonymous"></script>
+
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #101820; color: #fff; display: flex; flex-direction: column; height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; }
+
+    header { background: #18232e; padding: 10px 16px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #2b3945; flex: 0 0 auto; }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-mark { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; background: #2979ff; font-size: 13px; font-weight: 800; }
+    .brand-copy h1 { font-size: 16px; line-height: 1.2; }
+    #nativeConnectionControls { display: flex; align-items: center; gap: 10px; }
+    #estadoConexion { margin-top: 3px; font-size: 11px; font-weight: bold; color: #ff8a80; }
+    button { background: #263440; color: white; border: 1px solid #40505d; padding: 9px 12px; font-size: 13px; border-radius: 8px; cursor: pointer; font-weight: bold; }
+    button.verde { background: #00c853; color: #06210f; border: none; }
+    button.azul { background: #2979ff; border: none; }
+    button.rojo { background: #d50000; border: none; }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .hidden { display: none !important; }
+
+    dialog { width: min(440px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow-y: auto; margin: auto; padding: 20px; color: #fff; background: #18232e; border: 1px solid #40505d; border-radius: 14px; }
+    dialog::backdrop { background: rgb(0 0 0 / 72%); }
+    .pairing-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
+    .pairing-copy, #qr-status, #qr-result { font-size: 13px; line-height: 1.45; color: #c4d0d9; }
+    #qr-status { min-height: 38px; margin: 10px 0; }
+    #qr-viewfinder { position: relative; overflow: hidden; aspect-ratio: 4 / 3; background: #0a1118; border-radius: 10px; }
+    #qr-video { width: 100%; height: 100%; object-fit: cover; }
+    #manual-mac-input { width: 100%; margin-top: 8px; padding: 10px 12px; color: #fff; background: #101820; border: 1px solid #40505d; border-radius: 8px; font-size: 16px; }
+    #qr-result { margin: 10px 0; }
+    .pairing-actions { display: flex; gap: 8px; margin-top: 14px; }
+    .pairing-actions button { flex: 1; }
+
+    .search-panel { background: #1b2833; padding: 10px 16px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid #2b3945; z-index: 10; flex: 0 0 auto; }
+    .destination-row, .quick-actions { display: flex; gap: 8px; align-items: center; }
+    .search-panel input[type="text"] { min-width: 0; flex: 1; padding: 10px 12px; background: #101820; border: 1px solid #40505d; color: #fff; border-radius: 8px; font-size: 14px; }
+    .search-panel input[type="text"]:focus { outline: 2px solid #2979ff; outline-offset: 1px; }
+    .search-panel input[type="file"] { display: none; }
+    .route-options { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    .brouter-tools { min-width: 0; border-top: 1px solid #2b3945; padding-top: 6px; }
+    .brouter-tools > summary { cursor: pointer; padding: 5px 0; color: #b0bec5; font-size: 12px; font-weight: bold; }
+    .brouter-tools[open] > summary { color: #fff; }
+    .brouter-content { display: flex; flex-direction: column; gap: 8px; }
+    .route-option { min-width: 0; display: flex; flex-direction: column; gap: 5px; font-size: 11px; color: #b0bec5; font-weight: bold; }
+    .route-option select { width: 100%; min-width: 0; padding: 9px 10px; color: #fff; background: #101820; border: 1px solid #40505d; border-radius: 8px; font-size: 13px; }
+    .region-search { display: flex; gap: 6px; }
+    .region-search input { min-width: 0; flex: 1; padding: 9px 10px; color: #fff; background: #101820; border: 1px solid #40505d; border-radius: 8px; font-size: 13px; }
+    .region-search button { flex: 0 0 auto; padding: 8px; }
+    .region-download { display: flex; align-items: center; gap: 8px; }
+    .region-download button { flex: 0 0 auto; }
+    .brouter-storage { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid #2b3945; padding-top: 6px; }
+    .brouter-storage-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .brouter-storage-actions button { min-width: 0; padding: 8px; font-size: 12px; }
+    #resumenDatosBrouter, .brouter-storage-note { color: #b0bec5; font-size: 11px; line-height: 1.4; }
+    #estadoDatosBrouter { min-height: 16px; font-size: 11px; color: #b0bec5; }
+    .brouter-catalog { margin-top: -3px; color: #90caf9; font-size: 11px; }
+    .background-notice { padding: 0 16px 8px; color: #9eacb8; font-size: 11px; }
+    .file-btn { background: #344453; color: white; padding: 8px 12px; border: 1px solid #526372; border-radius: 8px; cursor: pointer; font-size: 12px; display: inline-block; font-weight: bold; }
+    .quick-actions button, .file-btn { flex: 1; text-align: center; }
+    .quick-actions button { min-width: 0; padding: 8px; font-size: 12px; }
+
+    .workspace { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+    #mapa { flex: 1 1 auto; min-height: 100px; width: 100%; z-index: 1; background: #0a1929; }
+    .destination-info { position: absolute; top: 10px; left: 10px; right: 54px; z-index: 4; display: grid; gap: 2px; padding: 8px 10px; background: rgb(16 24 32 / 92%); border: 1px solid #90caf9; border-radius: 8px; box-shadow: 0 2px 8px #0008; pointer-events: none; }
+    .destination-info strong { overflow: hidden; color: #fff; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+    .destination-info span { color: #bbdefb; font-size: 11px; font-variant-numeric: tabular-nums; }
+    .map-progress { position: absolute; left: 10px; bottom: 10px; z-index: 4; display: none; width: min(230px, calc(100% - 20px)); gap: 5px; padding: 8px 10px; color: #fff; background: rgb(16 24 32 / 92%); border: 1px solid #00c853; border-radius: 8px; box-shadow: 0 2px 8px #0008; pointer-events: none; }
+    .navigation-mode .map-progress { display: grid; }
+    .map-progress-label { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
+    .map-progress progress { width: 100%; height: 8px; accent-color: #00c853; }
+
+    .nav-footer { background: #18283b; border-top: 2px solid #2979ff; padding: 10px 16px; display: flex; flex-direction: column; gap: 8px; z-index: 10; flex: 0 0 auto; }
+    .instruction { font-size: 15px; font-weight: bold; color: #90caf9; }
+    .footer-actions { display: flex; gap: 10px; justify-content: space-between; align-items: center; flex-wrap: wrap; }
+    .nav-buttons { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
+    .metrics { font-size: 13px; color: #b0bec5; }
+    .bike-marker { font-size: 26px; line-height: 1; filter: drop-shadow(0 1px 3px #000); }
+    .destination-marker { width: 52px; height: 52px; display: grid; place-items: center; font-size: 43px; line-height: 1; filter: drop-shadow(0 2px 4px #000); }
+    .user-marker { width: 15px; height: 15px; border: 3px solid #fff; border-radius: 50%; background: #00c853; box-shadow: 0 1px 5px #000; }
+    .maplibregl-ctrl-group { border-radius: 9px !important; overflow: hidden; }
+    .maplibregl-ctrl-group button.map-rotation-toggle { display: grid; place-items: center; width: 40px !important; height: 40px !important; padding: 0; border: 0; color: #fff; touch-action: manipulation; }
+    .map-rotation-toggle.rotation-locked { background-color: #e53935 !important; }
+    .map-rotation-toggle.rotation-enabled { background-color: #00c853 !important; }
+    .map-rotation-toggle svg { width: 22px; height: 22px; pointer-events: none; }
+    .map-rotation-toggle:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+    .maplibregl-ctrl-attrib { font-size: 10px; }
+    .screen { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+    .nav-screen { background: #101820; }
+    .nav-screen-header, .nav-screen-footer { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; background: #18283b; }
+    .nav-screen-header { border-bottom: 1px solid #40505d; }
+    .nav-destination-title { min-width: 0; flex: 1 1 auto; text-align: center; }
+    .nav-screen-header h2 { overflow: hidden; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+    #navDestinationCoords { margin-top: 3px; color: #b0bec5; font-size: 11px; }
+    .nav-screen-header button { flex: 0 0 auto; }
+    .nav-instruction { flex: 0 0 auto; padding: 12px 16px; color: #fff; background: #12355b; border-bottom: 1px solid #2979ff; }
+    .nav-instruction-line { display: flex; align-items: center; gap: 12px; }
+    .nav-turn-icon { flex: 0 0 auto; width: clamp(76px, 17vw, 104px); height: clamp(76px, 17vw, 104px); padding: 16px; color: #fff; background: #2979ff; border-radius: 50%; }
+    .nav-turn-icon.arrived { background: #00c853; }
+    .nav-turn-icon path { fill: currentColor; }
+    #navNextTurn { font-size: clamp(22px, 5vw, 36px); line-height: 1.15; font-weight: 800; }
+    .nav-subinstruction { margin-top: 5px; color: #bbdefb; font-size: 15px; }
+    .nav-stats { flex: 0 0 auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 10px 12px; background: #18232e; }
+    .nav-stat { min-width: 0; text-align: center; }
+    .nav-stat span { display: block; color: #aab7c2; font-size: 11px; }
+    .nav-stat strong { display: block; margin-top: 3px; font-size: clamp(17px, 4vw, 22px); }
+    .route-profile { flex: 0 0 auto; padding: 6px 12px 4px; background: #18232e; border-bottom: 1px solid #40505d; }
+    .route-profile-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 18px; }
+    .route-profile-header strong { font-size: 12px; }
+    #routeProfileProgress { color: #a5d6a7; font-size: 11px; font-variant-numeric: tabular-nums; }
+    #routeProfileChart { display: block; width: 100%; height: 74px; }
+    #routeProfileStatus { min-height: 12px; color: #aab7c2; font-size: 10px; line-height: 1.2; }
+    .route-profile-line { fill: none; stroke: #64b5f6; stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+    .route-profile-area { fill: #2979ff; opacity: 0.18; }
+    .route-profile-progress-line { stroke: #00c853; stroke-width: 2; vector-effect: non-scaling-stroke; }
+    .route-profile-progress-point { fill: #00c853; stroke: #fff; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+    #navigationMapHost { flex: 1 1 auto; min-height: 120px; display: flex; flex-direction: column; }
+    #navigationMapHost .workspace { min-height: 0; }
+    .nav-screen-footer { border-top: 1px solid #40505d; justify-content: flex-end; flex-wrap: wrap; }
+    .nav-screen-footer button { min-width: 90px; }
+
+    @media (max-width: 420px) {
+      header, .nav-footer { padding-left: 10px; padding-right: 10px; }
+      .search-panel { padding: 6px 8px; gap: 5px; }
+      .search-panel button, .file-btn { padding-left: 9px; padding-right: 9px; }
+      .brouter-tools { padding-top: 2px; }
+      .brouter-tools > summary { padding: 4px 0; }
+      .nav-footer { gap: 6px; }
+      .instruction { font-size: 14px; }
+      #btnGuardarOffline { font-size: 11px; }
+      .quick-actions button, .file-btn { font-size: 10px; padding: 8px 5px; }
+      .region-download { align-items: stretch; flex-direction: column; }
+      .region-search button { font-size: 11px; }
+      .background-notice { padding: 0 8px 2px; font-size: 10px; }
+      .nav-screen-header, .nav-screen-footer { padding-left: 9px; padding-right: 9px; }
+      .nav-instruction { padding: 10px 12px; }
+    }
+    @media (min-width: 700px) {
+      .route-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">BB</span>
+      <div class="brand-copy">
+        <h1>EKDNavPro</h1>
+      </div>
+    </div>
+    <div id="nativeConnectionControls" class="hidden">
+      <div id="estadoConexion">● Disconnected</div>
+      <button id="btnConectar" class="verde">Connect EKD01</button>
+    </div>
+  </header>
+
+  <dialog id="dialogConexion" aria-labelledby="pairing-title">
+    <div class="pairing-header">
+      <h2 id="pairing-title">Connect to EKD01</h2>
+      <button id="btnCerrarConexion" type="button" aria-label="Close">Close</button>
+    </div>
+    <p class="pairing-copy">Scan the screen QR code or enter the EKD01 Bluetooth address to connect.</p>
+    <div id="qr-viewfinder">
+      <video id="qr-video" playsinline muted aria-label="Camera view for scanning QR"></video>
+    </div>
+    <canvas id="qr-canvas" hidden></canvas>
+    <p id="qr-status" role="status" aria-live="polite"></p>
+    <div id="qr-result" class="hidden"><span id="qr-device-mac"></span></div>
+    <label for="manual-mac-input">Bluetooth address (AA:BB:CC:DD:EE:FF)</label>
+    <input id="manual-mac-input" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="AA:BB:CC:DD:EE:FF" />
+    <div class="pairing-actions">
+      <button id="btn-retry-camera" type="button">Retry camera</button>
+      <button id="btn-pair-connect" class="verde" type="button" disabled>Connect device</button>
+    </div>
+  </dialog>
+
+  <div id="plannerScreen" class="screen">
+  <section class="search-panel" aria-label="Route planning">
+    <div class="destination-row">
+      <input type="text" id="inputBuscador" list="sugerenciasDestino" placeholder="Search destination or tap map" aria-label="Search destination or select map point" />
+      <datalist id="sugerenciasDestino"></datalist>
+      <button id="btnIr" class="azul">Find route</button>
+    </div>
+    <details class="brouter-tools">
+      <summary>BRouter regions & data</summary>
+      <div class="brouter-content">
+        <div class="route-options">
+          <div class="route-option">
+            <label for="inputRegionBrouter">BRouter country or region</label>
+            <div class="region-search">
+              <input id="inputRegionBrouter" type="search" placeholder="Search any country…" autocomplete="off" />
+              <button id="btnBuscarRegionBrouter" type="button">Search</button>
+            </div>
+            <select id="selectRegionBrouter" aria-label="BRouter region results" disabled>
+              <option value="">Search a country or region to see results</option>
+            </select>
+          </div>
+          <div class="route-option">
+            <label for="selectRouteProfile">Bike route type</label>
+            <select id="selectRouteProfile" aria-label="Bike route type">
+              <option value="trekking">Trekking — balanced</option>
+              <option value="fastbike">Fast bike</option>
+              <option value="fastbike-lowtraffic">Fast — low traffic</option>
+              <option value="fastbike-verylowtraffic">Fast — very low traffic</option>
+              <option value="safety">Safe bike</option>
+              <option value="mtb">MTB</option>
+              <option value="gravel">Gravel</option>
+              <option value="racebike-verylowtraffic">Race bike — low traffic</option>
+              <option value="trekking-nosteps">Trekking — avoid stairs</option>
+              <option value="trekking-noferries">Trekking — avoid ferries</option>
+              <option value="trekking-steep">Trekking — steep slopes</option>
+            </select>
+          </div>
+        </div>
+        <div class="region-download">
+          <button id="btnDescargarDatosBrouter" type="button" disabled>Download BRouter data</button>
+          <span id="estadoDatosBrouter" role="status" aria-live="polite">Search any country, province, or region.</span>
+        </div>
+        <div class="brouter-storage">
+          <div class="brouter-storage-actions">
+            <button id="btnImportarDatosBrouter" type="button">Import .rd5 to BideBizi</button>
+            <button id="btnBorrarDatosBrouter" type="button" disabled>Delete saved data</button>
+          </div>
+          <input id="inputArchivosBrouter" type="file" accept=".rd5" multiple aria-label="Select BRouter .rd5 segments" />
+          <span id="resumenDatosBrouter" role="status" aria-live="polite">No BRouter segments saved in this browser.</span>
+          <span class="brouter-storage-note">Download the segments above first and select them from Downloads. They are saved only in this browser and do not enable offline routing.</span>
+        </div>
+        <a class="brouter-catalog" href="https://brouter.de/brouter/segments4/" target="_blank" rel="noopener noreferrer">Open official BRouter segments catalog</a>
+      </div>
+    </details>
+    <p id="backgroundNotice" class="background-notice">In the background, the browser may pause GPS.</p>
+    <div class="quick-actions">
+      <label class="file-btn">
+        📁 Load GPX
+        <input type="file" id="inputGpx" accept=".gpx" />
+      </label>
+      <button id="btnGuardarOffline" class="azul">Download map</button>
+      <button id="btnBorrarOffline" type="button">Delete map</button>
+    </div>
+    <div id="rideRecorderRow" style="display:flex;flex-direction:column;gap:6px;padding:6px 10px;background:#101820;border-bottom:1px solid #263238;">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <button id="btnRecordRide" type="button" style="padding:8px 10px;border-radius:8px;border:1px solid #37474f;background:#1c2836;color:#fff;font-weight:700;cursor:pointer;">⏺ Record Ride</button>
+        <button id="btnToggleSavedRides" type="button" style="padding:8px 10px;border-radius:8px;border:1px solid #37474f;background:#1c2836;color:#fff;font-weight:700;cursor:pointer;">🏆 Saved Rides</button>
+      </div>
+      <div id="savedRidesDrawer" style="display:none;max-height:170px;overflow-y:auto;padding:6px 8px;border-radius:8px;background:#0b1118;border:1px solid #263238;color:#fff;">
+        <div id="savedRidesList"></div>
+      </div>
+    </div>
+  </section>
+
+  <main id="workspace" class="workspace">
+    <div id="destinationInfo" class="destination-info hidden" role="status" aria-live="polite">
+      <strong id="destinationInfoName"></strong>
+      <span id="destinationInfoCoords"></span>
+    </div>
+    <div id="mapProgress" class="map-progress" role="status" aria-live="polite">
+      <div class="map-progress-label"><strong>Progress</strong><span id="mapProgressLabel">0%</span></div>
+      <progress id="mapProgressBar" max="100" value="0" aria-label="Route progress"></progress>
+    </div>
+    <div id="mapa"></div>
+
+  </main>
+
+  <footer id="planningFooter" class="nav-footer">
+    <div id="infoGiro" class="instruction">Search a destination or load a GPX file to start</div>
+    <div class="footer-actions">
+      <div class="metrics">Speed: <strong id="valVelocidad" style="color:#00e676">0.0</strong> mph</div>
+      <div class="nav-buttons">
+        <button id="btnVoz" type="button" aria-pressed="true" aria-label="Disable voice">Voice: on</button>
+        <button id="btnRecalcularRuta" type="button" aria-label="Recalculate route to destination" style="display:none;">↻ Recalculate</button>
+        <button id="btnPararNav" class="rojo" style="display:none;">Stop route</button>
+        <button id="btnAbrirNavegacion" class="azul" type="button" disabled>Open navigation</button>
+      </div>
+    </div>
+  </footer>
+  </div>
+
+  <section id="navigationScreen" class="screen nav-screen hidden" aria-label="Navigation">
+    <header class="nav-screen-header">
+      <button id="btnVolverPlanificacion" type="button">← Plan</button>
+      <div class="nav-destination-title">
+        <h2 id="navRouteName">Navigation</h2>
+        <div id="navDestinationCoords"></div>
+      </div>
+      <button id="btnPararNavPantalla" class="rojo" type="button">Stop</button>
+    </header>
+    <div class="nav-instruction" aria-live="polite">
+      <div class="nav-instruction-line">
+        <svg id="navTurnIcon" class="nav-turn-icon" viewBox="0 0 24 24" role="img" aria-label="Straight ahead">
+          <path d="M12 2 3 12h6v10h6V12h6z"></path>
+        </svg>
+        <div>
+          <div id="navNextTurn">Search a destination or load a GPX</div>
+          <div id="navSubinstruction" class="nav-subinstruction">Choose a point on the map or enter an address.</div>
+        </div>
+      </div>
+    </div>
+    <div class="nav-stats" aria-label="Route summary">
+      <div class="nav-stat"><span>Total distance</span><strong id="navTotalDistance">--</strong></div>
+      <div class="nav-stat"><span>Remaining</span><strong id="navRemainingDistance">--</strong></div>
+      <div class="nav-stat"><span>Estimated time</span><strong id="navEstimatedTime">--</strong></div>
+    </div>
+    <section id="routeProfilePanel" class="route-profile" aria-label="Route elevation profile">
+      <div class="route-profile-header">
+        <strong>Route profile</strong>
+        <span id="routeProfileProgress">0% · 0 m</span>
+      </div>
+      <svg id="routeProfileChart" viewBox="0 0 600 100" preserveAspectRatio="none" role="img" aria-label="Elevation profile with progress"></svg>
+      <div id="routeProfileStatus" role="status" aria-live="polite"></div>
+    </section>
+    <div id="navigationMapHost"></div>
+    <footer class="nav-screen-footer">
+      <button id="btnVozNav" type="button" aria-pressed="true">Voice: on</button>
+      <button id="btnRecalcularNav" type="button" style="display:none;">↻ Recalculate</button>
+      <button id="btnVolverPlanificacionFooter" type="button">Back to planning</button>
+    </footer>
+  </section>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
