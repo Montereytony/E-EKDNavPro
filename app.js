@@ -2300,3 +2300,126 @@ async function renderSavedRidesList() {
   } catch (_) {}
 }
 renderSavedRidesList();
+
+function mountTrailAndSatelliteControls() {
+  if (typeof map === "undefined" || !map || document.getElementById("btnToggleMtbTrails")) return;
+  const ctrlWrap = map.getContainer()?.querySelector(".maplibregl-ctrl-top-right");
+  if (!ctrlWrap) return;
+
+  // Label the existing rotation button clearly
+  const rotBtn = ctrlWrap.querySelector(".map-rotation-toggle");
+  if (rotBtn) {
+    rotBtn.style.width = "auto";
+    rotBtn.style.padding = "5px 9px";
+    rotBtn.style.fontSize = "16px";
+    rotBtn.style.fontWeight = "700";
+    const syncRotLabel = () => {
+      rotBtn.textContent = (typeof rotationLocked !== "undefined" && rotationLocked) ? "🧭" : "🧭";
+    };
+    syncRotLabel();
+    rotBtn.addEventListener("click", () => setTimeout(syncRotLabel, 0));
+  }
+
+  const group = document.createElement("div");
+  group.className = "maplibregl-ctrl maplibregl-ctrl-group";
+  group.style.display = "flex";
+  group.style.flexDirection = "column";
+  group.innerHTML = `
+    <button id="btnToggleMtbTrails" type="button" style="width:auto;padding:6px 8px;font-size:16px;font-weight:700;white-space:nowrap;" title="MTB & Hiking Trails">🌲</button>
+    <button id="btnToggleSatellite" type="button" style="width:auto;padding:6px 8px;font-size:16px;font-weight:700;white-space:nowrap;" title="Satellite View">🛰</button>
+    <button id="btnCenterMyLocation" type="button" style="width:auto;padding:6px 8px;font-size:16px;font-weight:700;white-space:nowrap;" title="Center on My Location">🎯</button>
+  `;
+  ctrlWrap.appendChild(group);
+
+  let trailsOn = false, satOn = false;
+
+  const ensureLayers = () => {
+    if (!map.getSource("esri-sat-src")) {
+      map.addSource("esri-sat-src", {
+        type: "raster",
+        tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
+        tileSize: 256,
+        maxzoom: 19
+      });
+    }
+    if (!map.getSource("mtb-trails-src")) {
+      map.addSource("mtb-trails-src", {
+        type: "raster",
+        tiles: ["https://tile.waymarkedtrails.org/mtb/{z}/{x}/{y}.png"],
+        tileSize: 256,
+        maxzoom: 18
+      });
+    }
+    if (!map.getSource("hiking-trails-src")) {
+      map.addSource("hiking-trails-src", {
+        type: "raster",
+        tiles: ["https://tile.waymarkedtrails.org/hiking/{z}/{x}/{y}.png"],
+        tileSize: 256,
+        maxzoom: 18
+      });
+    }
+    const firstSymbol = (map.getStyle()?.layers || []).find(l => l.type === "symbol")?.id;
+    if (!map.getLayer("esri-sat-layer")) {
+      const firstLineOrSymbol = (map.getStyle()?.layers || []).find(l => l.type === "line" || l.type === "symbol")?.id;
+      map.addLayer({ id: "esri-sat-layer", type: "raster", source: "esri-sat-src", layout: { visibility: "none" } }, firstLineOrSymbol);
+    }
+    if (!map.getLayer("hiking-trails-layer")) {
+      map.addLayer({ id: "hiking-trails-layer", type: "raster", source: "hiking-trails-src", layout: { visibility: "none" }, paint: { "raster-opacity": 0.9 } }, firstSymbol);
+    }
+    if (!map.getLayer("mtb-trails-layer")) {
+      map.addLayer({ id: "mtb-trails-layer", type: "raster", source: "mtb-trails-src", layout: { visibility: "none" }, paint: { "raster-opacity": 0.95 } }, firstSymbol);
+    }
+  };
+
+  if (map.isStyleLoaded()) ensureLayers();
+  else map.once("load", ensureLayers);
+
+
+  document.getElementById("btnCenterMyLocation")?.addEventListener("click", e => {
+    e.preventDefault(); e.stopPropagation();
+    const btn = e.currentTarget;
+    btn.style.background = "#00c853";
+    btn.style.color = "#000";
+    setTimeout(() => { btn.style.background = ""; btn.style.color = ""; }, 400);
+    const flyToUser = (lon, lat) => {
+      map.flyTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 16), essential: true });
+      if (typeof actualizarMarcadorUsuario === "function") actualizarMarcadorUsuario([lon, lat]);
+    };
+    if (typeof lastKnownPosition !== "undefined" && lastKnownPosition) {
+      flyToUser(lastKnownPosition.lon, lastKnownPosition.lat);
+    }
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(pos => {
+        if (typeof lastKnownPosition !== "undefined") {
+          lastKnownPosition = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+        }
+        flyToUser(pos.coords.longitude, pos.coords.latitude);
+      }, () => {}, { enableHighAccuracy: true, timeout: 8000 });
+    }
+  });
+
+  const btnTrails = document.getElementById("btnToggleMtbTrails");
+  const btnSat = document.getElementById("btnToggleSatellite");
+
+  btnTrails?.addEventListener("click", e => {
+    e.preventDefault(); e.stopPropagation();
+    ensureLayers();
+    trailsOn = !trailsOn;
+    const vis = trailsOn ? "visible" : "none";
+    map.setLayoutProperty("mtb-trails-layer", "visibility", vis);
+    map.setLayoutProperty("hiking-trails-layer", "visibility", vis);
+    btnTrails.style.background = trailsOn ? "#00c853" : "";
+    btnTrails.style.color = trailsOn ? "#000" : "";
+  });
+
+  btnSat?.addEventListener("click", e => {
+    e.preventDefault(); e.stopPropagation();
+    ensureLayers();
+    satOn = !satOn;
+    map.setLayoutProperty("esri-sat-layer", "visibility", satOn ? "visible" : "none");
+    btnSat.style.background = satOn ? "#00c853" : "";
+    btnSat.style.color = satOn ? "#000" : "";
+  });
+}
+
+setInterval(() => { if (typeof map !== "undefined" && map && map.isStyleLoaded()) mountTrailAndSatelliteControls(); }, 1000);
