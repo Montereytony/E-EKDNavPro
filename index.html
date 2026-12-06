@@ -147,6 +147,10 @@
     @media (min-width: 700px) {
       .route-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
+
+    button:active, label.file-btn:active { transform: scale(0.96); filter: brightness(1.35); }
+    #btnRecordRide.is-recording, #btnNavStopSaveRide { background: #00c853 !important; color: #000000 !important; border-color: #69f0ae !important; box-shadow: 0 0 12px rgba(0,200,83,0.75) !important; }
+    #btnToggleSavedRides.is-open { background: #00c853 !important; color: #000000 !important; border-color: #69f0ae !important; }
   </style>
 </head>
 <body>
@@ -249,10 +253,11 @@
     </div>
     <div id="rideRecorderRow" style="display:flex;flex-direction:column;gap:6px;padding:6px 10px;background:#101820;border-bottom:1px solid #263238;">
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-        <button id="btnRecordRide" type="button" style="padding:8px 10px;border-radius:8px;border:1px solid #37474f;background:#1c2836;color:#fff;font-weight:700;cursor:pointer;">⏺ Record Ride</button>
-        <button id="btnToggleSavedRides" type="button" style="padding:8px 10px;border-radius:8px;border:1px solid #37474f;background:#1c2836;color:#fff;font-weight:700;cursor:pointer;">🏆 Saved Rides</button>
+        <button id="btnRecordRide" type="button" style="padding:9px 10px;border-radius:8px;border:1px solid #2979ff;background:#1565c0;color:#fff;font-weight:700;cursor:pointer;transition:all 0.15s;">▶ Start Ride</button>
+        <button id="btnToggleSavedRides" type="button" style="padding:9px 10px;border-radius:8px;border:1px solid #37474f;background:#1c2836;color:#fff;font-weight:700;cursor:pointer;transition:all 0.15s;">🏆 Saved Rides</button>
       </div>
-      <div id="savedRidesDrawer" style="display:none;max-height:170px;overflow-y:auto;padding:6px 8px;border-radius:8px;background:#0b1118;border:1px solid #263238;color:#fff;">
+      <div id="mainPaceBanner" style="display:none;padding:6px 10px;border-radius:8px;background:#162230;border:1px solid #2979ff;color:#fff;font-size:0.88rem;font-weight:600;text-align:center;"></div>
+      <div id="savedRidesDrawer" style="display:none;max-height:220px;overflow-y:auto;padding:8px;border-radius:8px;background:#0b1118;border:1px solid #263238;color:#fff;">
         <div id="savedRidesList"></div>
       </div>
     </div>

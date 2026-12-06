@@ -153,7 +153,7 @@ function prepararFuentesMapa() {
     id: 'nav-progress-line',
     type: 'line',
     source: 'nav-progress',
-    paint: { 'line-color': '#00c853', 'line-width': 7, 'line-opacity': 0.95 },
+    paint: { 'line-color': '#2979ff', 'line-width': 7, 'line-opacity': 0.95 },
     layout: { 'line-cap': 'round', 'line-join': 'round' }
   });
   map.addSource('nav-trail', {
@@ -962,7 +962,7 @@ function iniciarSeguimientoGps() {
   const initialNavInfo = gpxNav.getNavFrameForDistance(0);
   document.getElementById('infoGiro').textContent = initialNavInfo.info;
   actualizarResumenNavegacion(initialNavInfo.info);
-  trailCoordinates = [];
+  trailCoordinates.length = 0;
   actualizarFuentesMapa();
   lastSpokenInstruction = '';
   document.getElementById('btnPararNav').style.display = 'block';
@@ -1070,7 +1070,7 @@ function aplicarEstadoNavegacionNativo(status) {
   automaticReroutingEnabled = Boolean(status.automaticRerouting);
   voiceEnabled = status.voiceEnabled !== false;
   actualizarBotonVoz();
-  routeColor = status.routeColor || (automaticReroutingEnabled ? '#2979ff' : '#00c853');
+  routeColor = status.routeColor || (automaticReroutingEnabled ? '#2979ff' : '#2979ff');
   navigationRunning = true;
   nativeNavigationActive = true;
   document.getElementById('btnAbrirNavegacion').disabled = false;
@@ -1649,7 +1649,7 @@ document.addEventListener('DOMContentLoaded', () => {
       } else if (status === 'connected') {
         bluetoothReady = true;
         statusLabel.textContent = '● EKD01 Connected';
-        statusLabel.style.color = '#00c853';
+        statusLabel.style.color = '#2979ff';
         btnConectar.style.display = 'none';
       }
     });
@@ -1680,7 +1680,7 @@ document.addEventListener('DOMContentLoaded', () => {
         bluetoothReady = true;
 
         document.getElementById('estadoConexion').textContent = '● EKD01 Connected';
-        document.getElementById('estadoConexion').style.color = '#00c853';
+        document.getElementById('estadoConexion').style.color = '#2979ff';
         btnConectar.style.display = 'none';
         bluetooth.startHeartbeat(15000);
         pairing.stop();
@@ -1822,7 +1822,7 @@ document.addEventListener('DOMContentLoaded', () => {
           progressMeters = 0;
           document.getElementById('btnAbrirNavegacion').disabled = false;
           actualizarMarcadorDestino(activeDestination);
-          dibujarRuta(navData.points, '#00c853');
+          dibujarRuta(navData.points, '#2979ff');
           iniciarSeguimientoGps();
           abrirPantallaNavegacion();
         } catch (err) {
@@ -1871,9 +1871,17 @@ document.addEventListener('DOMContentLoaded', () => {
 // ============================================================================
 const RIDES_DB_NAME = "ekdnav-recorded-rides";
 const RIDES_STORE = "rides";
-let isRecordingRide = false, recordedTrack = [], recordingStartTime = null;
-let recordingWatchId = null, recordingTimerInterval = null;
-let activeReplayRideId = null, activeReplayBestMs = null, cachedSavedRides = [];
+
+
+const RIDES_LS_KEY = "ekdnav_saved_rides_v1";
+
+function readRidesFallback() {
+  try { return JSON.parse(localStorage.getItem(RIDES_LS_KEY) || "[]"); } catch (_) { return []; }
+}
+
+function writeRidesFallback(list) {
+  try { localStorage.setItem(RIDES_LS_KEY, JSON.stringify(list)); } catch (_) {}
+}
 
 function openRidesDb() {
   return new Promise((resolve, reject) => {
@@ -1887,34 +1895,49 @@ function openRidesDb() {
 }
 
 async function getAllSavedRides() {
-  const db = await openRidesDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(RIDES_STORE, "readonly");
-    const req = tx.objectStore(RIDES_STORE).getAll();
-    req.onsuccess = () => resolve((req.result || []).sort((a, b) => b.createdAt - a.createdAt));
-    tx.oncomplete = () => db.close();
-    tx.onerror = () => { db.close(); reject(tx.error); };
-  });
+  try {
+    const db = await openRidesDb();
+    const list = await new Promise((resolve, reject) => {
+      const tx = db.transaction(RIDES_STORE, "readonly");
+      const req = tx.objectStore(RIDES_STORE).getAll();
+      req.onsuccess = () => resolve(req.result || []);
+      tx.oncomplete = () => db.close();
+      tx.onerror = () => { db.close(); reject(tx.error); };
+    });
+    if (list.length > 0) writeRidesFallback(list);
+    const merged = list.length > 0 ? list : readRidesFallback();
+    return merged.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  } catch (_) {
+    return readRidesFallback().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  }
 }
 
 async function saveRecordedRide(ride) {
-  const db = await openRidesDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(RIDES_STORE, "readwrite");
-    tx.objectStore(RIDES_STORE).put(ride);
-    tx.oncomplete = () => { db.close(); resolve(); };
-    tx.onerror = () => { db.close(); reject(tx.error); };
-  });
+  const list = readRidesFallback().filter(r => r.id !== ride.id);
+  list.unshift(ride);
+  writeRidesFallback(list);
+  try {
+    const db = await openRidesDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(RIDES_STORE, "readwrite");
+      tx.objectStore(RIDES_STORE).put(ride);
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); reject(tx.error); };
+    });
+  } catch (_) {}
 }
 
 async function deleteSavedRide(id) {
-  const db = await openRidesDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(RIDES_STORE, "readwrite");
-    tx.objectStore(RIDES_STORE).delete(id);
-    tx.oncomplete = () => { db.close(); resolve(); };
-    tx.onerror = () => { db.close(); reject(tx.error); };
-  });
+  writeRidesFallback(readRidesFallback().filter(r => r.id !== id));
+  try {
+    const db = await openRidesDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(RIDES_STORE, "readwrite");
+      tx.objectStore(RIDES_STORE).delete(id);
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); reject(tx.error); };
+    });
+  } catch (_) {}
 }
 
 function formatElapsedClock(ms) {
@@ -1944,9 +1967,162 @@ function buildGpxFromPoints(name, pts) {
   }
   return xml + `</trkseg></trk></gpx>`;
 }
-if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mountRideRecorderUI);
-else mountRideRecorderUI();
 
+
+
+let isRecordingRide = false, recordedTrack = [], recordingStartTime = null;
+let recordingWatchId = null, recordingTimerInterval = null;
+let activeReplayRideId = null, activeReplayBestMs = null, cachedSavedRides = [];
+let isRideAutoPaused = false, accumulatedPausedMs = 0, autoPauseStartedAt = null, lastGpsMoveAt = null;
+const AUTO_PAUSE_SPEED_MPS = 0.67;
+
+function getActiveMovingMs() {
+  if (!recordingStartTime) return 0;
+  const currentPause = (isRideAutoPaused && autoPauseStartedAt) ? (Date.now() - autoPauseStartedAt) : 0;
+  return Math.max(0, Date.now() - recordingStartTime - accumulatedPausedMs - currentPause);
+}
+
+function ensureDirectionalArrowOnMap() {
+  if (typeof map === "undefined" || !map) return;
+  const applyArrow = () => {
+    if (!map.hasImage("rider-heading-arrow")) {
+      const size = 48, c = document.createElement("canvas");
+      c.width = size; c.height = size;
+      const ctx = c.getContext("2d");
+      ctx.beginPath(); ctx.arc(24, 24, 20, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(41, 121, 255, 0.25)"; ctx.fill();
+      ctx.beginPath(); ctx.moveTo(24, 6); ctx.lineTo(38, 38); ctx.lineTo(24, 31); ctx.lineTo(10, 38); ctx.closePath();
+      ctx.fillStyle = "#2979ff"; ctx.fill();
+      ctx.lineWidth = 2.5; ctx.strokeStyle = "#ffffff"; ctx.stroke();
+      map.addImage("rider-heading-arrow", ctx.getImageData(0, 0, size, size));
+    }
+    if (!map.getSource("rider-arrow-src")) {
+      map.addSource("rider-arrow-src", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({
+        id: "rider-arrow-layer", type: "symbol", source: "rider-arrow-src",
+        layout: { "icon-image": "rider-heading-arrow", "icon-size": 0.85, "icon-rotate": ["get", "bearing"], "icon-rotation-alignment": "map", "icon-allow-overlap": true }
+      });
+    }
+  };
+  if (map.isStyleLoaded()) applyArrow();
+  else map.once("load", applyArrow);
+}
+
+function updateRiderArrowPosition(lon, lat, headingDeg) {
+  ensureDirectionalArrowOnMap();
+  const src = (typeof map !== "undefined" && map) ? map.getSource("rider-arrow-src") : null;
+  if (!src) return;
+  const bearing = Number.isFinite(headingDeg) ? headingDeg : 0;
+  src.setData({ type: "FeatureCollection", features: [{ type: "Feature", properties: { bearing }, geometry: { type: "Point", coordinates: [lon, lat] } }] });
+}
+
+function updateLivePaceBanner() {
+  const banners = ["livePaceBanner", "mainPaceBanner"].map(id => document.getElementById(id)).filter(Boolean);
+  if (!banners.length) return;
+  if (!isRecordingRide || !recordingStartTime) { banners.forEach(b => b.style.display = "none"); return; }
+  const elapsedMs = getActiveMovingMs();
+  const distMiles = (computeTrackMeters(recordedTrack) / 1609.344).toFixed(2);
+  let prText = "";
+  if (activeReplayBestMs) {
+    const diffMs = elapsedMs - activeReplayBestMs;
+    const sign = diffMs <= 0 ? "-" : "+";
+    const color = diffMs <= 0 ? "#00e676" : "#ff8a80";
+    prText = ` · PR: ${formatElapsedClock(activeReplayBestMs)} (<span style="color:${color};font-weight:700;">${sign}${formatElapsedClock(Math.abs(diffMs))}</span>)`;
+  }
+  const badge = isRideAutoPaused ? `⏸ <strong style="color:#ffd54f;">Auto-Paused:</strong>` : `🔴 <strong>Moving:</strong>`;
+  banners.forEach(b => { b.style.display = "block"; b.innerHTML = `${badge} ${formatElapsedClock(elapsedMs)} · ${distMiles} mi${prText}`; });
+}
+
+function setRecordButtonsState(recording) {
+  ["btnRecordRide", "btnNavStopSaveRide"].forEach(id => {
+    const b = document.getElementById(id);
+    if (!b) return;
+    b.classList.toggle("is-recording", !!recording);
+    if (recording) {
+      b.textContent = "⏺ Recording (Stop & Save)";
+      if (id === "btnNavStopSaveRide") b.style.display = "inline-block";
+    } else if (id === "btnRecordRide") {
+      b.textContent = "▶ Start Ride";
+    } else {
+      b.style.display = "none";
+    }
+  });
+}
+
+function startRideRecording(replayRide = null) {
+  if (isRecordingRide) return;
+  setRecordButtonsState(true);
+  isRecordingRide = true; recordedTrack = []; recordingStartTime = Date.now();
+  isRideAutoPaused = false; accumulatedPausedMs = 0; autoPauseStartedAt = null; lastGpsMoveAt = Date.now();
+  activeReplayRideId = replayRide ? replayRide.id : null; activeReplayBestMs = replayRide ? replayRide.bestDurationMs : null;
+  setRecordButtonsState(true);
+  if (!replayRide) { trailCoordinates.length = 0; if (typeof map !== "undefined" && map?.getLayer("rastro-line")) map.setPaintProperty("rastro-line", "line-color", "#2979ff"); }
+  if (lastKnownPosition) { recordedTrack.push({ lat: lastKnownPosition.lat, lon: lastKnownPosition.lon, ele: null, time: Date.now() }); updateRiderArrowPosition(lastKnownPosition.lon, lastKnownPosition.lat, 0); }
+  if (navigator.geolocation) {
+    recordingWatchId = navigator.geolocation.watchPosition(pos => {
+    const pt = { lat: pos.coords.latitude, lon: pos.coords.longitude, ele: Number.isFinite(pos.coords.altitude) ? pos.coords.altitude : null, time: Date.now() };
+    const last = recordedTrack[recordedTrack.length - 1], stepMeters = last ? gpxNav.haversine(last, pt) : 0;
+    const gpsSpeed = Number.isFinite(pos.coords.speed) ? pos.coords.speed : null;
+    const moving = gpsSpeed !== null ? (gpsSpeed >= AUTO_PAUSE_SPEED_MPS) : (stepMeters >= 3);
+    if (moving) {
+      lastGpsMoveAt = Date.now();
+      if (isRideAutoPaused) { isRideAutoPaused = false; if (autoPauseStartedAt) { accumulatedPausedMs += Date.now() - autoPauseStartedAt; autoPauseStartedAt = null; } }
+    } else if (!isRideAutoPaused && lastGpsMoveAt && (Date.now() - lastGpsMoveAt) >= 4000) {
+      isRideAutoPaused = true; autoPauseStartedAt = Date.now();
+    }
+    if (!last || stepMeters >= 3) {
+      recordedTrack.push(pt);
+      trailCoordinates.push(pt); actualizarMarcadorUsuario([pt.lon, pt.lat]); actualizarMarcadorBicicleta([pt.lon, pt.lat]); updateRiderArrowPosition(pt.lon, pt.lat, pos.coords.heading); actualizarFuentesMapa();
+    }
+    updateLivePaceBanner();
+  }, err => console.warn("Recording GPS warning:", err), { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 });
+  } else {
+    alert("Note: Browser GPS API unavailable; timer started.");
+  }
+  recordingTimerInterval = setInterval(updateLivePaceBanner, 1000);
+  updateLivePaceBanner();
+}
+
+async function stopAndSaveRideRecording() {
+  if (!isRecordingRide) return;
+  isRecordingRide = false;
+  if (recordingWatchId !== null) { navigator.geolocation.clearWatch(recordingWatchId); recordingWatchId = null; }
+  if (recordingTimerInterval !== null) { clearInterval(recordingTimerInterval); recordingTimerInterval = null; }
+  const elapsedMs = getActiveMovingMs(), distMeters = computeTrackMeters(recordedTrack);
+  isRideAutoPaused = false; accumulatedPausedMs = 0; autoPauseStartedAt = null;
+  setRecordButtonsState(false); updateLivePaceBanner();
+  if (recordedTrack.length === 0 && lastKnownPosition) recordedTrack.push({ lat: lastKnownPosition.lat, lon: lastKnownPosition.lon, ele: null, time: Date.now() });
+  if (recordedTrack.length === 0) { alert("No GPS fix yet—wait for the blue dot on the map and try again."); activeReplayRideId = null; activeReplayBestMs = null; return; }
+  if (activeReplayRideId) {
+    const existing = (await getAllSavedRides()).find(r => r.id === activeReplayRideId);
+    if (existing) {
+      const prevBest = existing.bestDurationMs || existing.durationMs, isNewPr = elapsedMs < prevBest;
+      existing.bestDurationMs = Math.min(prevBest, elapsedMs); existing.lastDurationMs = elapsedMs; existing.rideCount = (existing.rideCount || 1) + 1;
+      await saveRecordedRide(existing); await renderSavedRidesList();
+      alert(isNewPr ? `🏆 NEW PERSONAL BEST on "${existing.name}"! Moving Time: ${formatElapsedClock(elapsedMs)}` : `Ride finished on "${existing.name}"! Moving Time: ${formatElapsedClock(elapsedMs)} (Best: ${formatElapsedClock(existing.bestDurationMs)})`);
+      activeReplayRideId = null; activeReplayBestMs = null; return;
+    }
+  }
+  const defaultName = `Monterey Ride ${new Date().toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
+  const rideName = window.prompt("Save recorded ride as:", defaultName);
+  if (rideName === null) return;
+  const avgMph = elapsedMs > 0 ? (distMeters / 1609.344) / (elapsedMs / 3600000) : 0;
+  const ride = { id: "ride_" + Date.now(), name: rideName.trim() || defaultName, createdAt: Date.now(), distanceMeters: distMeters, durationMs: elapsedMs, bestDurationMs: elapsedMs, avgMph, rideCount: 1, points: recordedTrack };
+  await saveRecordedRide(ride); await renderSavedRidesList();
+  alert(`Saved "${ride.name}" (${(distMeters / 1609.344).toFixed(2)} mi in ${formatElapsedClock(elapsedMs)} moving time).`);
+}
+
+function replaySavedRide(ride) {
+  if (!ride || !Array.isArray(ride.points) || ride.points.length < 2) return;
+  const navData = gpxNav.loadGpxText(buildGpxFromPoints(ride.name, ride.points));
+  routeRequestVersion++; automaticReroutingEnabled = false; routeEstimatedSeconds = (ride.bestDurationMs || ride.durationMs || 0) / 1000 || null;
+  const destination = navData.points[navData.points.length - 1];
+  activeDestination = { lat: destination.lat, lon: destination.lon, name: ride.name };
+  simulatedIndex = 0; progressMeters = 0;
+  document.getElementById("btnAbrirNavegacion").disabled = false;
+  actualizarMarcadorDestino(activeDestination); dibujarRuta(navData.points, "#ff1744"); iniciarSeguimientoGps(); abrirPantallaNavegacion();
+  if (!isRecordingRide) startRideRecording(ride);
+}
 
 function mountRideRecorderUI() {
   if ("serviceWorker" in navigator) {
@@ -1956,12 +2132,23 @@ function mountRideRecorderUI() {
   if (!recBtn || recBtn.dataset.bound) return;
   recBtn.dataset.bound = "1";
   recBtn.addEventListener("click", () => isRecordingRide ? stopAndSaveRideRecording() : startRideRecording(null));
+  recBtn.parentElement?.insertAdjacentHTML("afterend", `<div id="mainPaceBanner" style="display:none;padding:6px 10px;border-radius:8px;background:#162230;border:1px solid #2979ff;color:#fff;font-size:0.88rem;text-align:center;"></div>`);
   const drawer = document.getElementById("savedRidesDrawer");
-  document.getElementById("btnToggleSavedRides")?.addEventListener("click", () => {
+  const toggleBtn = document.getElementById("btnToggleSavedRides");
+  toggleBtn?.addEventListener("click", () => {
     if (!drawer) return;
     const opening = drawer.style.display === "none";
     drawer.style.display = opening ? "block" : "none";
+    toggleBtn.classList.toggle("is-open", opening);
     if (opening) renderSavedRidesList();
+  });
+  document.getElementById("btnTriggerImportGpx")?.addEventListener("click", () => {
+    document.getElementById("inputImportKomootGpx")?.click();
+  });
+  document.getElementById("inputImportKomootGpx")?.addEventListener("change", async e => {
+    const file = e.target.files?.[0];
+    if (file) await importKomootGpxFile(file);
+    e.target.value = "";
   });
   document.getElementById("savedRidesList")?.addEventListener("click", async e => {
     const btn = e.target.closest("button[data-ride-action]");
@@ -1993,3 +2180,37 @@ function mountRideRecorderUI() {
 }
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mountRideRecorderUI);
 else mountRideRecorderUI();
+
+async function importGpxToSavedRides(file, silent = true) {
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const doc = new DOMParser().parseFromString(text, "application/xml");
+    const trkpts = Array.from(doc.querySelectorAll("trkpt, rtept"));
+    if (trkpts.length < 2) return;
+    const points = [];
+    for (const pt of trkpts) {
+      const lat = parseFloat(pt.getAttribute("lat")), lon = parseFloat(pt.getAttribute("lon"));
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+      const ele = parseFloat(pt.querySelector("ele")?.textContent);
+      const time = Date.parse(pt.querySelector("time")?.textContent || "");
+      points.push({ lat, lon, ele: Number.isFinite(ele) ? ele : null, time: Number.isFinite(time) ? time : null });
+    }
+    if (points.length < 2) return;
+    const distMeters = computeTrackMeters(points);
+    const timedPts = points.filter(p => Number.isFinite(p.time));
+    const durationMs = (timedPts.length >= 2 && timedPts[timedPts.length - 1].time > timedPts[0].time)
+      ? (timedPts[timedPts.length - 1].time - timedPts[0].time)
+      : Math.round(((distMeters / 1609.344) / 10) * 3600000);
+    const rawName = doc.querySelector("trk > name, metadata > name, rte > name")?.textContent?.trim();
+    const name = rawName || file.name.replace(/\.gpx$/i, "");
+    const avgMph = durationMs > 0 ? (distMeters / 1609.344) / (durationMs / 3600000) : 0;
+    await saveRecordedRide({ id: "ride_" + Date.now(), name, createdAt: Date.now(), distanceMeters: distMeters, durationMs, bestDurationMs: durationMs, avgMph, rideCount: 1, points });
+    await renderSavedRidesList();
+  } catch (err) { console.error("GPX library save error:", err); }
+}
+
+document.getElementById("inputGpx")?.addEventListener("change", e => {
+  const f = e.target.files?.[0];
+  if (f) importGpxToSavedRides(f, true);
+});
