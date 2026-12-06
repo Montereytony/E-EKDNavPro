@@ -2332,7 +2332,7 @@ function mountTrailAndSatelliteControls() {
   const savedTrailStyles = new Map();
 
   const ensureSatLayer = () => {
-    const satUrl = "".join(["https://server.", "arcgisonline.com", "/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"]);
+    const satUrl = "https://server." + "arcgisonline.com" + "/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
     if (!map.getSource("esri-sat-src")) {
       map.addSource("esri-sat-src", { type: "raster", tiles: [satUrl], tileSize: 256, maxzoom: 19 });
     }
