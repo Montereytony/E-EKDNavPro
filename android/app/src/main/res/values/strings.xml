@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">EKDNavPro</string>
-    <string name="title_activity_main">EKDNavPro</string>
+    <string name="app_name">E-EKDNavPro</string>
+    <string name="title_activity_main">E-EKDNavPro</string>
     <string name="package_name">com.ekdnavpro.app</string>
     <string name="custom_url_scheme">com.ekdnavpro.app</string>
 </resources>

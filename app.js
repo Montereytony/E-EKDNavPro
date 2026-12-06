@@ -612,7 +612,7 @@ async function buscarDestinoPorTexto(query) {
     response = await fetch(`https://nominatim.openstreetmap.org/search?${params}`, {
       headers: { 
         'Accept-Language': 'en',
-        'User-Agent': 'EKDNavPro/1.0 (https://github.com/your-repo; contact@your-domain.com)'
+        'User-Agent': 'E-EKDNavPro/1.0 (https://github.com/your-repo; contact@your-domain.com)'
       },
       signal: controller.signal
     });
@@ -648,7 +648,7 @@ async function buscarDireccionDestino(destination) {
     const response = await fetch(`https://nominatim.openstreetmap.org/reverse?${params}`, {
       headers: { 
         'Accept-Language': 'en',
-        'User-Agent': 'EKDNavPro/1.0 (https://github.com/your-repo; contact@your-domain.com)'
+        'User-Agent': 'E-EKDNavPro/1.0 (https://github.com/your-repo; contact@your-domain.com)'
       },
       signal: controller.signal
     });
@@ -692,7 +692,7 @@ function setupAutocomplete() {
         const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&countrycodes=us&viewbox=-121.98,36.72,-121.72,36.52&q=${encodeURIComponent(query)}&limit=5&countrycodes=us`, {
           headers: { 
             'Accept-Language': 'en',
-            'User-Agent': 'EKDNavPro/1.0 (https://github.com/your-repo; contact@your-domain.com)'
+            'User-Agent': 'E-EKDNavPro/1.0 (https://github.com/your-repo; contact@your-domain.com)'
           }
         });
         const data = await res.json();
@@ -1367,7 +1367,7 @@ async function buscarRegionesBrouter() {
       response = await fetch(`https://nominatim.openstreetmap.org/search?${params}`, {
         headers: { 
           'Accept-Language': 'en',
-          'User-Agent': 'EKDNavPro/1.0 (https://github.com/your-repo; contact@your-domain.com)'
+          'User-Agent': 'E-EKDNavPro/1.0 (https://github.com/your-repo; contact@your-domain.com)'
         },
         signal: controller.signal
       });
@@ -1958,7 +1958,7 @@ function computeTrackMeters(pts) {
 
 function buildGpxFromPoints(name, pts) {
   const safeName = (name || "Recorded Ride").replace(/[<>&"']/g, "");
-  let xml = `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="EKDNavPro"><trk><name>${safeName}</name><trkseg>`;
+  let xml = `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="E-EKDNavPro"><trk><name>${safeName}</name><trkseg>`;
   for (const p of pts) {
     xml += `<trkpt lat="${p.lat}" lon="${p.lon}">`;
     if (Number.isFinite(p.ele)) xml += `<ele>${p.ele}</ele>`;
@@ -2049,12 +2049,69 @@ function setRecordButtonsState(recording) {
   });
 }
 
+
+let activeReplayTargetMeters = 0;
+let loopFinishTriggered = false;
+
+function checkAutomaticLoopComplete(currentPt) {
+  if (!isRecordingRide || loopFinishTriggered || !currentPt) return;
+  const riddenMeters = computeTrackMeters(recordedTrack);
+
+  // Case A: Replaying a saved ride or loaded GPX route
+  if (activeReplayRideId && activeReplayTargetMeters >= 100) {
+    const targetRide = cachedSavedRides.find(r => r.id === activeReplayRideId);
+    const endPt = targetRide?.points?.[targetRide.points.length - 1];
+    if (endPt && riddenMeters >= activeReplayTargetMeters * 0.75) {
+      const distToEnd = gpxNav.haversine(currentPt, endPt);
+      if (distToEnd <= 15) {
+        loopFinishTriggered = true;
+        if (typeof hablar === "function") hablar("Loop complete. Saving your ride.");
+        setTimeout(() => stopAndSaveRideRecording(), 400);
+      }
+    }
+    return;
+  }
+
+  // Case B: Free-ride loop starting & returning to the same trailhead (at least 0.25 mi ridden)
+  if (!activeReplayRideId && recordedTrack.length >= 10 && riddenMeters >= 400) {
+    const startPt = recordedTrack[0];
+    const distToTrailhead = gpxNav.haversine(currentPt, startPt);
+    if (distToTrailhead <= 15) {
+      loopFinishTriggered = true;
+      if (typeof hablar === "function") hablar("Trailhead loop complete. Stopping recording.");
+      setTimeout(() => stopAndSaveRideRecording(), 400);
+    }
+  }
+}
+
+let rideScreenWakeLock = null;
+
+async function enablePocketGpsRecording() {
+  try {
+    if (navigator.wakeLock?.request) rideScreenWakeLock = await navigator.wakeLock.request("screen");
+  } catch (_) {}
+  try {
+    if (isNativeAndroid && EkdNav?.startNavigationService) {
+      await EkdNav.startNavigationService({ title: "E-EKDNavPro Ride Recording", text: "Tracking GPS in background" });
+    }
+  } catch (_) {}
+}
+
+async function disablePocketGpsRecording() {
+  try { if (rideScreenWakeLock) { await rideScreenWakeLock.release(); rideScreenWakeLock = null; } } catch (_) {}
+  try {
+    if (isNativeAndroid && EkdNav?.stopNavigationService && !navigationRunning) {
+      await EkdNav.stopNavigationService();
+    }
+  } catch (_) {}
+}
+
 function startRideRecording(replayRide = null) {
   if (isRecordingRide) return;
-  setRecordButtonsState(true);
+  setRecordButtonsState(true); enablePocketGpsRecording();
   isRecordingRide = true; recordedTrack = []; recordingStartTime = Date.now();
   isRideAutoPaused = false; accumulatedPausedMs = 0; autoPauseStartedAt = null; lastGpsMoveAt = Date.now();
-  activeReplayRideId = replayRide ? replayRide.id : null; activeReplayBestMs = replayRide ? replayRide.bestDurationMs : null;
+  activeReplayRideId = replayRide ? replayRide.id : null; activeReplayBestMs = replayRide ? replayRide.bestDurationMs : null; activeReplayTargetMeters = replayRide ? (replayRide.distanceMeters || computeTrackMeters(replayRide.points || [])) : 0; loopFinishTriggered = false;
   setRecordButtonsState(true);
   if (!replayRide) { trailCoordinates.length = 0; if (typeof map !== "undefined" && map?.getLayer("rastro-line")) map.setPaintProperty("rastro-line", "line-color", "#2979ff"); }
   if (lastKnownPosition) { recordedTrack.push({ lat: lastKnownPosition.lat, lon: lastKnownPosition.lon, ele: null, time: Date.now() }); updateRiderArrowPosition(lastKnownPosition.lon, lastKnownPosition.lat, 0); }
@@ -2075,6 +2132,7 @@ function startRideRecording(replayRide = null) {
       trailCoordinates.push(pt); actualizarMarcadorUsuario([pt.lon, pt.lat]); actualizarMarcadorBicicleta([pt.lon, pt.lat]); updateRiderArrowPosition(pt.lon, pt.lat, pos.coords.heading); actualizarFuentesMapa();
     }
     updateLivePaceBanner();
+    checkAutomaticLoopComplete(pt);
   }, err => console.warn("Recording GPS warning:", err), { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 });
   } else {
     alert("Note: Browser GPS API unavailable; timer started.");
@@ -2090,7 +2148,7 @@ async function stopAndSaveRideRecording() {
   if (recordingTimerInterval !== null) { clearInterval(recordingTimerInterval); recordingTimerInterval = null; }
   const elapsedMs = getActiveMovingMs(), distMeters = computeTrackMeters(recordedTrack);
   isRideAutoPaused = false; accumulatedPausedMs = 0; autoPauseStartedAt = null;
-  setRecordButtonsState(false); updateLivePaceBanner();
+  setRecordButtonsState(false); disablePocketGpsRecording(); updateLivePaceBanner();
   if (recordedTrack.length === 0 && lastKnownPosition) recordedTrack.push({ lat: lastKnownPosition.lat, lon: lastKnownPosition.lon, ele: null, time: Date.now() });
   if (recordedTrack.length === 0) { alert("No GPS fix yet—wait for the blue dot on the map and try again."); activeReplayRideId = null; activeReplayBestMs = null; return; }
   if (activeReplayRideId) {
@@ -2106,7 +2164,9 @@ async function stopAndSaveRideRecording() {
   const defaultName = `Monterey Ride ${new Date().toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
   const rideName = window.prompt("Save recorded ride as:", defaultName);
   if (rideName === null) return;
-  const avgMph = elapsedMs > 0 ? (distMeters / 1609.344) / (elapsedMs / 3600000) : 0;
+  const spanMs = (recordedTrack.length >= 2 && recordedTrack[recordedTrack.length - 1].time > recordedTrack[0].time) ? Math.min(elapsedMs, recordedTrack[recordedTrack.length - 1].time - recordedTrack[0].time) : elapsedMs;
+  const activeHrs = (spanMs > 0 ? spanMs : elapsedMs) / 3600000;
+  const avgMph = activeHrs > 0 ? (distMeters / 1609.344) / activeHrs : 0;
   const ride = { id: "ride_" + Date.now(), name: rideName.trim() || defaultName, createdAt: Date.now(), distanceMeters: distMeters, durationMs: elapsedMs, bestDurationMs: elapsedMs, avgMph, rideCount: 1, points: recordedTrack };
   await saveRecordedRide(ride); await renderSavedRidesList();
   alert(`Saved "${ride.name}" (${(distMeters / 1609.344).toFixed(2)} mi in ${formatElapsedClock(elapsedMs)} moving time).`);
@@ -2214,3 +2274,29 @@ document.getElementById("inputGpx")?.addEventListener("change", e => {
   const f = e.target.files?.[0];
   if (f) importGpxToSavedRides(f, true);
 });
+
+async function renderSavedRidesList() {
+  const container = document.getElementById("savedRidesList");
+  if (!container) return;
+  const renderRows = (list) => {
+    cachedSavedRides = list;
+    if (!list.length) {
+      container.innerHTML = `<div style="opacity:0.8;font-size:0.85rem;padding:6px 0;">No saved rides yet. Tap <strong>▶ Start Ride</strong> or load a <strong>.gpx</strong> file!</div>`;
+      return;
+    }
+    container.innerHTML = list.map(ride => {
+      const miles = ((ride.distanceMeters || 0) / 1609.344).toFixed(2);
+      const bestStr = formatElapsedClock(ride.bestDurationMs || ride.durationMs || 0);
+      const mph = (ride.avgMph || 0).toFixed(1);
+      const dateStr = new Date(ride.createdAt || Date.now()).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+      const safeName = (ride.name || "Saved Ride").replace(/[<>&"]/g, "");
+      return `<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;margin-top:6px;border-radius:8px;background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.12);"><div style="flex:1;min-width:150px;"><div style="font-weight:700;font-size:0.95rem;">${safeName}</div><div style="font-size:0.8rem;opacity:0.85;">${miles} mi · Best: <strong>${bestStr}</strong> · ${mph} mph · ${dateStr}</div></div><div style="display:flex;gap:6px;"><button type="button" data-ride-action="play" data-ride-id="${ride.id}" style="padding:6px 10px;border-radius:6px;border:none;background:#00c853;color:#000;font-weight:700;cursor:pointer;">▶ Ride</button><button type="button" data-ride-action="gpx" data-ride-id="${ride.id}" style="padding:6px 8px;border-radius:6px;border:1px solid rgba(255,255,255,0.25);background:transparent;color:inherit;cursor:pointer;">⬇ GPX</button><button type="button" data-ride-action="del" data-ride-id="${ride.id}" style="padding:6px 8px;border-radius:6px;border:1px solid rgba(255,82,82,0.4);background:transparent;color:#ff8a80;cursor:pointer;">🗑</button></div></div>`;
+    }).join("");
+  };
+  renderRows(readRidesFallback().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)));
+  try {
+    const all = await getAllSavedRides();
+    renderRows(all);
+  } catch (_) {}
+}
+renderSavedRidesList();
