@@ -2345,7 +2345,7 @@ function mountTrailAndSatelliteControls() {
     if (!map.getSource("mtb-trails-src")) {
       map.addSource("mtb-trails-src", {
         type: "raster",
-        tiles: ["https://tile.waymarkedtrails.org/mtb/{z}/{x}/{y}.png"],
+        tiles: ["https://a.tile.opentopomap.org/{z}/{x}/{y}.png"],
         tileSize: 256,
         maxzoom: 18
       });
@@ -2353,7 +2353,7 @@ function mountTrailAndSatelliteControls() {
     if (!map.getSource("hiking-trails-src")) {
       map.addSource("hiking-trails-src", {
         type: "raster",
-        tiles: ["https://tile.waymarkedtrails.org/hiking/{z}/{x}/{y}.png"],
+        tiles: ["https://a.tile.opentopomap.org/{z}/{x}/{y}.png"],
         tileSize: 256,
         maxzoom: 18
       });
@@ -2407,7 +2407,15 @@ function mountTrailAndSatelliteControls() {
     trailsOn = !trailsOn;
     const vis = trailsOn ? "visible" : "none";
     map.setLayoutProperty("mtb-trails-layer", "visibility", vis);
-    map.setLayoutProperty("hiking-trails-layer", "visibility", vis);
+    map.setLayoutProperty("hiking-trails-layer", "visibility", "none");
+    (map.getStyle()?.layers || []).forEach(l => {
+      if (l.type === "line" && /path|track|trail|footway|cycleway|bridleway/i.test(l.id)) {
+        try {
+          map.setPaintProperty(l.id, "line-color", trailsOn ? "#ff6d00" : "#8d8d8d");
+          map.setPaintProperty(l.id, "line-width", trailsOn ? 3.2 : 1.2);
+        } catch (_) {}
+      }
+    });
     btnTrails.style.background = trailsOn ? "#00c853" : "";
     btnTrails.style.color = trailsOn ? "#000" : "";
   });
